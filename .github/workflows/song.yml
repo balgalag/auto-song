@@ -9,6 +9,8 @@ on:
         description: "주기와 상관없이 지금 바로 한 곡 만들기"
         type: boolean
         default: true
+  issues:
+    types: [opened]          # 휴대폰 앱에서 제목에 "노래"라고 쓴 새 글을 올리면 바로 제작
 
 permissions:
   contents: write
@@ -16,6 +18,13 @@ permissions:
 
 jobs:
   create-song:
+    # 새 글로 요청한 경우: 저장소 주인이 쓴 글이고, 제목에 "노래"가 있고, 자동 알림 글(🎵)이 아닐 때만
+    if: >-
+      github.event_name != 'issues' || (
+        github.event.issue.user.login == github.repository_owner &&
+        contains(github.event.issue.title, '노래') &&
+        !startsWith(github.event.issue.title, '🎵')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -27,13 +36,19 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      - name: 요청 글에 접수 댓글
+        if: github.event_name == 'issues'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue comment "${{ github.event.issue.number }}" --body "🎶 요청 받았습니다. 3~5분 뒤 '🎵 사진 필요' 글이 새로 올라옵니다."
+
       - name: 주제·가사·노래 만들기
         id: gen
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_TEXT_API_KEY: ${{ secrets.GEMINI_TEXT_API_KEY }}
-          FORCE_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.force }}
+          FORCE_RUN: ${{ github.event_name == 'issues' || (github.event_name == 'workflow_dispatch' && inputs.force) }}
+          REQUEST_TITLE: ${{ github.event.issue.title }}
         run: python src/create_song.py
 
       - name: 노래 파일 올리기
@@ -45,19 +60,36 @@ jobs:
         run: gh release create "$TAG" out/song.mp3 out/plan.json --title "$TITLE" --notes "사진 대기 중"
 
       - name: 사진 요청 알림 (이슈 생성)
+        id: issue
         if: steps.gen.outputs.skip == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           TITLE: ${{ steps.gen.outputs.title }}
         run: |
           gh label create song --color FBCA04 --description "사진 기다리는 노래" --force
-          gh issue create --title "🎵 사진 필요: $TITLE" --body-file out/issue.md --label song --assignee "${{ github.repository_owner }}"
+          URL=$(gh issue create --title "🎵 사진 필요: $TITLE" --body-file out/issue.md --label song --assignee "${{ github.repository_owner }}")
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+
+      - name: 요청 글 닫기
+        if: github.event_name == 'issues' && steps.gen.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue comment "${{ github.event.issue.number }}" --body "✅ 노래가 만들어졌습니다 → ${{ steps.issue.outputs.url }} (이 글이 아니라 저 글에 사진 댓글을 달아주세요)"
+          gh issue close "${{ github.event.issue.number }}"
+
+      - name: 요청 실패 알림
+        if: failure() && github.event_name == 'issues'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue comment "${{ github.event.issue.number }}" --body "⚠️ 노래 만들기에 실패했습니다. Actions 탭 로그 맨 아래 '[auto-song] 실패:' 줄을 확인하세요."
 
       - name: 기록 저장 (주제 중복 방지)
         if: steps.gen.outputs.skip == 'false'
         run: |
           git config user.name "auto-song-bot"
           git config user.email "actions@users.noreply.github.com"
+          git pull --rebase -q
           git add history.json
           git commit -m "노래 기록: ${{ steps.gen.outputs.tag }}"
           git push
