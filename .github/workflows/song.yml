@@ -1,0 +1,63 @@
+name: 1-노래 만들기
+
+on:
+  schedule:
+    - cron: "47 23 * * *"   # 매일 08:47 KST에 깨어나서, 마지막 노래 후 3일이 지났을 때만 제작
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "주기와 상관없이 지금 바로 한 곡 만들기"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  create-song:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r requirements.txt
+
+      - name: 주제·가사·노래 만들기
+        id: gen
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_TEXT_API_KEY: ${{ secrets.GEMINI_TEXT_API_KEY }}
+          FORCE_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.force }}
+        run: python src/create_song.py
+
+      - name: 노래 파일 올리기
+        if: steps.gen.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.gen.outputs.tag }}
+          TITLE: ${{ steps.gen.outputs.title }}
+        run: gh release create "$TAG" out/song.mp3 out/plan.json --title "$TITLE" --notes "사진 대기 중"
+
+      - name: 사진 요청 알림 (이슈 생성)
+        if: steps.gen.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ steps.gen.outputs.title }}
+        run: |
+          gh label create song --color FBCA04 --description "사진 기다리는 노래" --force
+          gh issue create --title "🎵 사진 필요: $TITLE" --body-file out/issue.md --label song --assignee "${{ github.repository_owner }}"
+
+      - name: 기록 저장 (주제 중복 방지)
+        if: steps.gen.outputs.skip == 'false'
+        run: |
+          git config user.name "auto-song-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add history.json
+          git commit -m "노래 기록: ${{ steps.gen.outputs.tag }}"
+          git push

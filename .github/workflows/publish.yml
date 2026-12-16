@@ -1,0 +1,71 @@
+name: 2-사진 받으면 영상 만들어 업로드
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  publish:
+    # 저장소 주인이 'song' 이슈에 단 댓글만 처리 (다른 사람 댓글은 무시)
+    if: >-
+      !github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
+      contains(github.event.issue.labels.*.name, 'song') &&
+      github.event.comment.user.login == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 도구 설치
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ffmpeg fonts-nanum
+          pip install -r requirements.txt
+
+      - name: 댓글에서 사진 받기
+        id: photo
+        env:
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: python src/get_photo.py
+
+      - name: 노래 내려받기
+        env:
+          TAG: ${{ steps.photo.outputs.tag }}
+        run: gh release download "$TAG" -p song.mp3 -p plan.json -D songdata
+
+      - name: 영상 만들기
+        run: python src/publish_video.py songdata "${{ steps.photo.outputs.photo }}"
+
+      - name: 영상 파일 올리기
+        env:
+          TAG: ${{ steps.photo.outputs.tag }}
+        run: gh release upload "$TAG" out/video.mp4 out/meta.json --clobber
+
+      - name: Make.com으로 유튜브 업로드 요청
+        env:
+          MAKE_WEBHOOK_URL: ${{ secrets.MAKE_WEBHOOK_URL }}
+        run: python src/notify_make.py "${{ steps.photo.outputs.tag }}"
+
+      - name: 완료 알림
+        env:
+          TAG: ${{ steps.photo.outputs.tag }}
+        run: |
+          gh issue comment "$ISSUE" --body "✅ 영상을 만들어 유튜브 업로드를 요청했습니다. 10분쯤 뒤 유튜브 스튜디오에서 확인하세요. (영상 파일: https://github.com/${{ github.repository }}/releases/tag/$TAG)"
+          gh issue close "$ISSUE"
+
+      - name: 실패 알림
+        if: failure()
+        run: gh issue comment "$ISSUE" --body "⚠️ 영상 만들기에 실패했습니다. 사진을 다시 첨부해서 댓글을 달면 재시도합니다. 원인은 Actions 탭 로그 맨 아래 '[auto-song] 실패:' 줄에서 확인하세요."
