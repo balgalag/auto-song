@@ -57,9 +57,20 @@ def ask_lyricist(prompt):
     return ask_gemini_text(prompt)
 
 
+def requested_topic():
+    """새 글 제목 '노래 - 첫눈 오는 공방' → '첫눈 오는 공방'"""
+    title = os.environ.get("REQUEST_TITLE", "").strip()
+    if not title:
+        return ""
+    return re.sub(r"^.*?노래\s*(만들어\s*줘|만들기|요청)?\s*[-:·,~]*\s*", "", title, count=1).strip()
+
+
 def plan_song(history):
     recent = [h["topic"] for h in history[-30:]]
     theme = random.choice(CFG["theme_pool"])
+    wish = requested_topic()
+    if wish:
+        theme = f"{wish} (사용자가 직접 요청한 주제 — 반드시 이 주제로 쓸 것)"
     today = datetime.datetime.now(KST).strftime("%Y년 %m월 %d일")
     prompt = f"""너는 유튜브 노래 채널의 작사가이자 기획자다.
 채널 콘셉트: {CFG['channel_concept']}
