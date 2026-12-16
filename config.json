@@ -1,0 +1,29 @@
+{
+  "interval_days": 3,
+  "song_seconds": 60,
+  "max_video_seconds": 65,
+  "max_file_mb": 4.5,
+  "privacy": "public",
+  "made_for_kids": false,
+  "channel_concept": "3일마다 한 곡씩 올라오는 '노래 일기' 채널. 계절, 날씨, 일상의 작은 순간, 자연, 음식, 사람 사이의 따뜻한 감정처럼 누구나 공감할 수 있는 주제를 1분짜리 한국어 노래로 만든다.",
+  "theme_pool": [
+    "계절과 날씨",
+    "하루의 작은 순간",
+    "자연과 풍경",
+    "음식과 냄새의 기억",
+    "응원과 위로",
+    "가족과 친구",
+    "일과 손으로 만드는 것",
+    "여행과 길",
+    "밤과 꿈",
+    "동물"
+  ],
+  "lyrics_provider": "gemini",
+  "gemini_text_models": [
+    "gemini-flash-latest",
+    "gemini-flash-lite-latest"
+  ],
+  "claude_model": "claude-sonnet-5-5",
+  "lyria_model": "lyria-3.5",
+  "photo_credit": "사진: 사각사각"
+}
